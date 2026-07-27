@@ -2,6 +2,13 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { Card, CardContent } from "@/components/ui/card";
 import { ExcluirDiagnosticoButton } from "@/components/admin/excluir-diagnostico-button";
+import { BotaoEnviarEmail } from "@/components/admin/botao-enviar-email";
+
+// O Supabase retorna timestamptz em UTC; o servidor (Vercel) também roda em
+// UTC, então toLocaleDateString/toLocaleTimeString sem timeZone explícito
+// exibem a hora errada. Fixamos America/Sao_Paulo para exibir o horário de
+// Brasília, sem alterar o valor armazenado no banco.
+const FUSO_BRASIL = "America/Sao_Paulo";
 
 function formatarDataHora(data: string | null) {
   if (!data) return "-";
@@ -11,8 +18,9 @@ function formatarDataHora(data: string | null) {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
+    timeZone: FUSO_BRASIL,
   });
-  const horaFormatada = d.toLocaleTimeString("pt-BR");
+  const horaFormatada = d.toLocaleTimeString("pt-BR", { timeZone: FUSO_BRASIL });
   const capitalizado = dataFormatada.charAt(0).toUpperCase() + dataFormatada.slice(1);
   return `${capitalizado} às ${horaFormatada}`;
 }
@@ -67,14 +75,17 @@ export default async function RelatoriosPage() {
                     <td className="p-4">{empresa?.cidade ?? "-"}</td>
                     <td className="p-4">{empresa?.segmento ?? "-"}</td>
                     <td className="p-4">{diagnostico.score ?? "-"}</td>
-                    <td className="p-4 whitespace-nowrap space-x-4">
-                      <Link
-                        href={`/admin/relatorios/${diagnostico.id}`}
-                        className="text-primary hover:underline"
-                      >
-                        Ver relatório →
-                      </Link>
-                      <ExcluirDiagnosticoButton diagnosticoId={diagnostico.id} />
+                    <td className="p-4 whitespace-nowrap">
+                      <div className="flex items-center gap-4">
+                        <Link
+                          href={`/admin/relatorios/${diagnostico.id}`}
+                          className="text-primary hover:underline"
+                        >
+                          Ver relatório →
+                        </Link>
+                        <BotaoEnviarEmail diagnosticoId={diagnostico.id} />
+                        <ExcluirDiagnosticoButton diagnosticoId={diagnostico.id} />
+                      </div>
                     </td>
                   </tr>
                 );

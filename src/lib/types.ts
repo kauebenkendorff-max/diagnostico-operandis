@@ -49,6 +49,11 @@ export interface Category {
   ordem: number;
 }
 
+export interface QuestionCondicao {
+  question_id: string;
+  valor: string;
+}
+
 export interface Question {
   id: string;
   category_id: string;
@@ -57,6 +62,9 @@ export interface Question {
   tipo: QuestionType;
   obrigatoria: boolean;
   ordem: number;
+  ativa: boolean;
+  deprecated_at: string | null;
+  condicao: QuestionCondicao | null;
   options?: QuestionOption[];
 }
 
@@ -77,6 +85,7 @@ export interface Diagnostic {
   inicio: string | null;
   fim: string | null;
   score: number | null;
+  contabilidade: string | null;
 }
 
 export interface Answer {

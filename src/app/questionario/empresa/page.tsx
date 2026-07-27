@@ -4,11 +4,19 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { companySchema, type CompanyFormValues } from "@/lib/validations";
+import { z } from "zod";
+import { companySchema } from "@/lib/validations";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+
+// Estende o schema da empresa só nesta tela: `contabilidade` não é campo de
+// companies, é salvo em diagnostics.contabilidade (via RPC iniciar_diagnostico).
+const empresaFormSchema = companySchema.extend({
+  contabilidade: z.string().min(1, "Informe sua contabilidade"),
+});
+type EmpresaFormValues = z.infer<typeof empresaFormSchema>;
 
 // Consulta a BrasilAPI (pública, sem chave) para autocompletar os dados da
 // empresa a partir do CNPJ digitado.
@@ -37,7 +45,7 @@ export default function EmpresaPage() {
     handleSubmit,
     setValue,
     formState: { errors, isSubmitting },
-  } = useForm<CompanyFormValues>({ resolver: zodResolver(companySchema) });
+  } = useForm<EmpresaFormValues>({ resolver: zodResolver(empresaFormSchema) });
 
   async function handleCnpjBlur(e: React.FocusEvent<HTMLInputElement>) {
     const cnpj = e.target.value;
@@ -69,11 +77,13 @@ export default function EmpresaPage() {
     }
   }
 
-  async function onSubmit(values: CompanyFormValues) {
+  async function onSubmit(values: EmpresaFormValues) {
     const supabase = createClient();
+    const { contabilidade, ...empresaValues } = values;
 
     const { data: diagnosticoId, error } = await supabase.rpc("iniciar_diagnostico", {
-      empresa: values,
+      empresa: empresaValues,
+      p_contabilidade: contabilidade || null,
     });
 
     if (error || !diagnosticoId) {
@@ -86,7 +96,27 @@ export default function EmpresaPage() {
 
   return (
     <main className="min-h-screen bg-secondary/30 px-6 py-16 flex justify-center">
-      <Card className="w-full max-w-2xl animate-slide-up">
+      <div className="w-full max-w-2xl space-y-6">
+        <Card className="animate-slide-up">
+          <CardContent className="pt-6 space-y-3 text-sm text-muted-foreground leading-relaxed">
+            <p>
+              Devido à alta demanda de questionamentos das empresas em relação às questões
+              relacionadas à Saúde e Segurança do Trabalho, desenvolvemos esta ferramenta.
+            </p>
+            <p>
+              Este é um Diagnóstico oferecido pela nossa contabilidade para prevenir, reduzir e
+              certificar que as empresas estejam devidamente protegidas e em conformidade quanto
+              às questões relacionadas à Saúde e Segurança do Trabalho.
+            </p>
+            <p>
+              As respostas são muito importantes para a identificação de possíveis não
+              conformidades e para auxiliar na tomada de decisões.
+            </p>
+            <p>Ficamos no aguardo das respostas.</p>
+          </CardContent>
+        </Card>
+
+        <Card className="animate-slide-up">
         <CardHeader>
           <CardTitle>Antes de começar</CardTitle>
           <CardDescription>
@@ -95,6 +125,11 @@ export default function EmpresaPage() {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit(onSubmit)} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="sm:col-span-2">
+              <Field label="Qual é a sua contabilidade?" required error={errors.contabilidade?.message}>
+                <Input {...register("contabilidade")} />
+              </Field>
+            </div>
             <div className="sm:col-span-2">
               <Field label="CNPJ" required error={errors.cnpj?.message}>
                 <Input
@@ -143,17 +178,6 @@ export default function EmpresaPage() {
             <Field label="CNAE" required error={errors.cnae?.message}>
               <Input {...register("cnae")} />
             </Field>
-            <Field label="Possui SESMT?" required error={errors.possui_sesmt?.message}>
-              <select
-                {...register("possui_sesmt")}
-                className="flex h-11 w-full rounded-xl border border-input bg-background px-4 text-sm"
-              >
-                <option value="nao">Não</option>
-                <option value="sim">Sim</option>
-                <option value="terceirizado">Terceirizado</option>
-              </select>
-            </Field>
-
             <div className="sm:col-span-2 pt-4">
               <Button type="submit" disabled={isSubmitting} className="w-full">
                 {isSubmitting ? "Salvando..." : "Iniciar Diagnóstico"}
@@ -161,7 +185,8 @@ export default function EmpresaPage() {
             </div>
           </form>
         </CardContent>
-      </Card>
+        </Card>
+      </div>
     </main>
   );
 }
