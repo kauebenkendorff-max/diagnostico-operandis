@@ -112,11 +112,23 @@ function corRiscoClasse(nivel: string): string {
   if (nivel === "Médio") return "text-amber-600";
   return "text-emerald-600";
 }
+// O Supabase retorna timestamptz em UTC; o servidor (Vercel) também roda em
+// UTC, então toLocaleDateString/toLocaleTimeString sem timeZone explícito
+// exibem a hora errada. Fixamos America/Sao_Paulo para exibir o horário de
+// Brasília, sem alterar o valor armazenado no banco.
+const FUSO_BRASIL = "America/Sao_Paulo";
+
 function formatarDataHora(data: string | null): string {
   if (!data) return "-";
   const d = new Date(data);
-  const dataFormatada = d.toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" });
-  const horaFormatada = d.toLocaleTimeString("pt-BR");
+  const dataFormatada = d.toLocaleDateString("pt-BR", {
+    weekday: "long",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    timeZone: FUSO_BRASIL,
+  });
+  const horaFormatada = d.toLocaleTimeString("pt-BR", { timeZone: FUSO_BRASIL });
   const capitalizado = dataFormatada.charAt(0).toUpperCase() + dataFormatada.slice(1);
   return `${capitalizado} às ${horaFormatada}`;
 }

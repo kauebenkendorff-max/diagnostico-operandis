@@ -4,6 +4,12 @@ import { Card, CardContent } from "@/components/ui/card";
 import { ExcluirDiagnosticoButton } from "@/components/admin/excluir-diagnostico-button";
 import { BotaoEnviarEmail } from "@/components/admin/botao-enviar-email";
 
+// O Supabase retorna timestamptz em UTC; o servidor (Vercel) também roda em
+// UTC, então toLocaleDateString/toLocaleTimeString sem timeZone explícito
+// exibem a hora errada. Fixamos America/Sao_Paulo para exibir o horário de
+// Brasília, sem alterar o valor armazenado no banco.
+const FUSO_BRASIL = "America/Sao_Paulo";
+
 function formatarDataHora(data: string | null) {
   if (!data) return "-";
   const d = new Date(data);
@@ -12,8 +18,9 @@ function formatarDataHora(data: string | null) {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
+    timeZone: FUSO_BRASIL,
   });
-  const horaFormatada = d.toLocaleTimeString("pt-BR");
+  const horaFormatada = d.toLocaleTimeString("pt-BR", { timeZone: FUSO_BRASIL });
   const capitalizado = dataFormatada.charAt(0).toUpperCase() + dataFormatada.slice(1);
   return `${capitalizado} às ${horaFormatada}`;
 }
