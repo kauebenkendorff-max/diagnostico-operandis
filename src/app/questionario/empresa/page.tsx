@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -18,63 +18,128 @@ const empresaFormSchema = companySchema.extend({
 });
 type EmpresaFormValues = z.infer<typeof empresaFormSchema>;
 
-// Consulta a BrasilAPI (pública, sem chave) para autocompletar os dados da
-// empresa a partir do CNPJ digitado.
-async function buscarDadosCnpj(cnpjDigitado: string) {
-  const cnpj = cnpjDigitado.replace(/\D/g, "");
-  if (cnpj.length !== 14) return null;
+type DadosCnpj = {
+  razao_social?: string;
+  nome_fantasia?: string;
+  cnae_fiscal?: number;
+  cnae_fiscal_descricao?: string;
+  municipio?: string;
+  uf?: string;
+};
 
-  const resposta = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`);
-  if (!resposta.ok) return null;
-  return resposta.json() as Promise<{
-    razao_social?: string;
-    nome_fantasia?: string;
-    cnae_fiscal?: number;
-    cnae_fiscal_descricao?: string;
-    municipio?: string;
-    uf?: string;
-  }>;
+type ResultadoCnpj =
+  | { tipo: "sucesso"; dados: DadosCnpj }
+  | { tipo: "nao_encontrado" }
+  | { tipo: "falha_temporaria" }
+  | { tipo: "abortado" };
+
+// Consulta a BrasilAPI (pública, sem chave) para autocompletar os dados da
+// empresa a partir do CNPJ. Diferencia "não encontrado" (404 — a BrasilAPI
+// também responde 404 para CNPJ mal formado) de falha temporária (rede,
+// timeout, 429, 5xx) — essa distinção é o que faltava: antes, qualquer
+// resposta não-ok virava "CNPJ não encontrado", inclusive instabilidade
+// passageira da API externa.
+async function buscarDadosCnpj(cnpjDigitos: string, signal: AbortSignal): Promise<ResultadoCnpj> {
+  try {
+    const resposta = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${cnpjDigitos}`, { signal });
+    if (resposta.status === 404) return { tipo: "nao_encontrado" };
+    if (!resposta.ok) return { tipo: "falha_temporaria" };
+    const dados = (await resposta.json()) as DadosCnpj;
+    return { tipo: "sucesso", dados };
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "AbortError") return { tipo: "abortado" };
+    return { tipo: "falha_temporaria" };
+  }
 }
 
 export default function EmpresaPage() {
   const router = useRouter();
-  const [buscandoCnpj, setBuscandoCnpj] = useState(false);
-  const [cnpjErro, setCnpjErro] = useState<string | null>(null);
+  const [statusCnpj, setStatusCnpj] = useState<
+    "idle" | "consultando" | "sucesso" | "nao_encontrado" | "falha_temporaria"
+  >("idle");
   const {
     register,
     handleSubmit,
     setValue,
+    watch,
+    getValues,
     formState: { errors, isSubmitting },
   } = useForm<EmpresaFormValues>({ resolver: zodResolver(empresaFormSchema) });
 
-  async function handleCnpjBlur(e: React.FocusEvent<HTMLInputElement>) {
-    const cnpj = e.target.value;
-    if (cnpj.replace(/\D/g, "").length !== 14) return;
+  // Guarda a consulta em andamento (para cancelar se o CNPJ mudar antes da
+  // resposta chegar) e o último CNPJ já consultado (para não repetir a
+  // mesma consulta a cada re-render).
+  const controllerRef = useRef<AbortController | null>(null);
+  const ultimoConsultadoRef = useRef<string | null>(null);
 
-    setBuscandoCnpj(true);
-    setCnpjErro(null);
-    try {
-      const dados = await buscarDadosCnpj(cnpj);
-      if (!dados) {
-        setCnpjErro("CNPJ não encontrado. Preencha os dados manualmente.");
-        return;
-      }
-      if (dados.razao_social) setValue("razao_social", dados.razao_social, { shouldValidate: true });
-      if (dados.nome_fantasia) setValue("fantasia", dados.nome_fantasia, { shouldValidate: true });
-      if (dados.municipio) setValue("cidade", dados.municipio, { shouldValidate: true });
-      if (dados.uf) setValue("estado", dados.uf, { shouldValidate: true });
-      if (dados.cnae_fiscal_descricao) {
-        setValue(
-          "cnae",
-          dados.cnae_fiscal ? `${dados.cnae_fiscal} - ${dados.cnae_fiscal_descricao}` : dados.cnae_fiscal_descricao,
-          { shouldValidate: true }
-        );
-      }
-    } catch {
-      setCnpjErro("Não foi possível consultar o CNPJ agora. Preencha os dados manualmente.");
-    } finally {
-      setBuscandoCnpj(false);
+  const cnpjAtual = watch("cnpj");
+
+  async function consultarCnpj(digitos: string) {
+    // Cancela qualquer consulta anterior ainda em andamento: garante que só
+    // a resposta do CNPJ mais recente pode preencher os campos (evita a
+    // resposta antiga sobrescrever um CNPJ novo já digitado/colado).
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    ultimoConsultadoRef.current = digitos;
+
+    setStatusCnpj("consultando");
+    const resultado = await buscarDadosCnpj(digitos, controller.signal);
+
+    // Se o CNPJ no formulário já mudou enquanto a consulta estava em voo,
+    // descarta o resultado — mesmo que a fetch não tenha sido abortada a
+    // tempo (ex.: resposta chegou entre o abort() e o navegador processar).
+    const digitosAgora = (getValues("cnpj") ?? "").replace(/\D/g, "");
+    if (digitosAgora !== digitos) return;
+
+    if (resultado.tipo === "abortado") return;
+
+    if (resultado.tipo === "nao_encontrado") {
+      setStatusCnpj("nao_encontrado");
+      return;
     }
+    if (resultado.tipo === "falha_temporaria") {
+      setStatusCnpj("falha_temporaria");
+      return;
+    }
+
+    const dados = resultado.dados;
+    if (dados.razao_social) setValue("razao_social", dados.razao_social, { shouldValidate: true });
+    if (dados.nome_fantasia) setValue("fantasia", dados.nome_fantasia, { shouldValidate: true });
+    if (dados.municipio) setValue("cidade", dados.municipio, { shouldValidate: true });
+    if (dados.uf) setValue("estado", dados.uf, { shouldValidate: true });
+    if (dados.cnae_fiscal_descricao) {
+      setValue(
+        "cnae",
+        dados.cnae_fiscal ? `${dados.cnae_fiscal} - ${dados.cnae_fiscal_descricao}` : dados.cnae_fiscal_descricao,
+        { shouldValidate: true }
+      );
+    }
+    setStatusCnpj("sucesso");
+  }
+
+  // Dispara a consulta assim que o CNPJ atingir 14 dígitos — funciona tanto
+  // para digitação quanto para colar (paste), sem depender de blur. Um
+  // pequeno debounce evita disparo duplo quando o valor de 14 dígitos é
+  // alcançado em mais de um evento (ex.: paste seguido de um re-render).
+  useEffect(() => {
+    const digitos = (cnpjAtual ?? "").replace(/\D/g, "");
+    if (digitos.length !== 14) {
+      if (statusCnpj !== "idle") setStatusCnpj("idle");
+      return;
+    }
+    if (ultimoConsultadoRef.current === digitos) return;
+
+    const timer = setTimeout(() => {
+      consultarCnpj(digitos);
+    }, 300);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cnpjAtual]);
+
+  function tentarNovamente() {
+    const digitos = (getValues("cnpj") ?? "").replace(/\D/g, "");
+    if (digitos.length === 14) consultarCnpj(digitos);
   }
 
   async function onSubmit(values: EmpresaFormValues) {
@@ -132,15 +197,28 @@ export default function EmpresaPage() {
             </div>
             <div className="sm:col-span-2">
               <Field label="CNPJ" required error={errors.cnpj?.message}>
-                <Input
-                  {...register("cnpj", { onBlur: handleCnpjBlur })}
-                  placeholder="00.000.000/0000-00"
-                />
+                <Input {...register("cnpj")} placeholder="00.000.000/0000-00" />
               </Field>
-              {buscandoCnpj && (
+              {statusCnpj === "consultando" && (
                 <p className="text-xs text-muted-foreground mt-1">Consultando CNPJ...</p>
               )}
-              {cnpjErro && <p className="text-xs text-destructive mt-1">{cnpjErro}</p>}
+              {statusCnpj === "nao_encontrado" && (
+                <p className="text-xs text-destructive mt-1">
+                  CNPJ não encontrado. Preencha os dados manualmente.
+                </p>
+              )}
+              {statusCnpj === "falha_temporaria" && (
+                <p className="text-xs text-destructive mt-1 flex items-center gap-2">
+                  Não foi possível consultar o CNPJ agora. Você pode preencher manualmente.
+                  <button
+                    type="button"
+                    onClick={tentarNovamente}
+                    className="underline text-foreground hover:text-primary"
+                  >
+                    Tentar novamente
+                  </button>
+                </p>
+              )}
             </div>
             <Field label="Razão Social" required error={errors.razao_social?.message}>
               <Input {...register("razao_social")} />
