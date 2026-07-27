@@ -110,6 +110,15 @@ export default function RevisaoPage() {
       alert("Erro ao enviar o diagnóstico. Tente novamente.");
       return;
     }
+
+    // Envio do relatório por e-mail é disparado só depois do diagnóstico já
+    // estar salvo como finalizado. Uma falha aqui (Resend fora do ar, etc.)
+    // não deve impedir a navegação nem invalidar o diagnóstico — o admin
+    // pode reenviar manualmente depois pelo botão "Enviar e-mail".
+    fetch(`/api/relatorios/${params.diagnosticoId}/enviar-email`, { method: "POST" }).catch((e) => {
+      console.error("[revisao] falha ao disparar envio automático de e-mail:", e);
+    });
+
     router.push(`/questionario/${params.diagnosticoId}/conclusao`);
   }
 

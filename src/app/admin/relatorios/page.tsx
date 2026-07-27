@@ -2,6 +2,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { Card, CardContent } from "@/components/ui/card";
 import { ExcluirDiagnosticoButton } from "@/components/admin/excluir-diagnostico-button";
+import { BotaoEnviarEmail } from "@/components/admin/botao-enviar-email";
 
 function formatarDataHora(data: string | null) {
   if (!data) return "-";
@@ -67,14 +68,17 @@ export default async function RelatoriosPage() {
                     <td className="p-4">{empresa?.cidade ?? "-"}</td>
                     <td className="p-4">{empresa?.segmento ?? "-"}</td>
                     <td className="p-4">{diagnostico.score ?? "-"}</td>
-                    <td className="p-4 whitespace-nowrap space-x-4">
-                      <Link
-                        href={`/admin/relatorios/${diagnostico.id}`}
-                        className="text-primary hover:underline"
-                      >
-                        Ver relatório →
-                      </Link>
-                      <ExcluirDiagnosticoButton diagnosticoId={diagnostico.id} />
+                    <td className="p-4 whitespace-nowrap">
+                      <div className="flex items-center gap-4">
+                        <Link
+                          href={`/admin/relatorios/${diagnostico.id}`}
+                          className="text-primary hover:underline"
+                        >
+                          Ver relatório →
+                        </Link>
+                        <BotaoEnviarEmail diagnosticoId={diagnostico.id} />
+                        <ExcluirDiagnosticoButton diagnosticoId={diagnostico.id} />
+                      </div>
                     </td>
                   </tr>
                 );

@@ -178,17 +178,6 @@ export default function EmpresaPage() {
             <Field label="CNAE" required error={errors.cnae?.message}>
               <Input {...register("cnae")} />
             </Field>
-            <Field label="Possui SESMT?" required error={errors.possui_sesmt?.message}>
-              <select
-                {...register("possui_sesmt")}
-                className="flex h-11 w-full rounded-xl border border-input bg-background px-4 text-sm"
-              >
-                <option value="nao">Não</option>
-                <option value="sim">Sim</option>
-                <option value="terceirizado">Terceirizado</option>
-              </select>
-            </Field>
-
             <div className="sm:col-span-2 pt-4">
               <Button type="submit" disabled={isSubmitting} className="w-full">
                 {isSubmitting ? "Salvando..." : "Iniciar Diagnóstico"}
